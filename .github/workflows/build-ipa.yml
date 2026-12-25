@@ -94,12 +94,20 @@ jobs:
           find scripts vendor -type f \( -name "*.sh" -o -name "*.py" \) -exec chmod +x {} +
           python3 - <<'PY'
           from pathlib import Path
+
+          old = 'SGRPickPhotoAs(logoURL(artistID), kLogoSide, ^NSData *(UIImage *scaled) { return encodeLogo(scaled); }, ^(UIImage *scaled) { done(); });'
+          new = 'do { NSURL *__sg_dest = logoURL(artistID); UIView *__sg_asker = nil; SGRPickPhoto(__sg_dest, kLogoSide, __sg_asker, ^(UIImage *scaled) { if (scaled) { NSData *__sg_d = encodeLogo(scaled); if (__sg_d) (void)[__sg_d writeToURL:__sg_dest atomically:YES]; } done(); }); } while (0);'
+
           matches = [p for p in Path(".").rglob("ArtistLogo.m") if p.as_posix().endswith("Redesigned/Artist/ArtistLogo.m")]
           if not matches:
               print("Warning: ArtistLogo.m not found")
           for path in matches:
-              lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
-              changed = False
+              text = path.read_text(encoding="utf-8")
+              if old not in text:
+                  print(f"Skipped {path}: SGRPickPhotoAs call not found")
+                  continue
+              text = text.replace(old, new, 1)
+              lines = text.splitlines(keepends=True)
               for line_no in (79, 72):
                   idx = line_no - 1
                   if idx < len(lines) and (idx == 0 or "// logged:" not in lines[idx - 1]):
@@ -107,10 +115,8 @@ jobs:
                       if not prev.rstrip("\r\n").endswith("\\"):
                           indent = lines[idx][:len(lines[idx]) - len(lines[idx].lstrip(" \t"))]
                           lines.insert(idx, f"{indent}// logged: personal build logs stay local\n")
-                          changed = True
-              if changed:
-                  path.write_text("".join(lines), encoding="utf-8")
-                  print(f"Patched {path}")
+              path.write_text("".join(lines), encoding="utf-8")
+              print(f"Patched {path} (SGRPickPhotoAs + traps)")
           PY
           make release PIXIE="$PIXIE" CLOVER="$CLOVER" EEVEE_ICONS="$EEVEE_ICONS" SAFARI_LINKS="$SAFARI_LINKS"
 
