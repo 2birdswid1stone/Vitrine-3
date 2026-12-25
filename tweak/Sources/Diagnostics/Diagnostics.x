@@ -78,8 +78,8 @@ BOOL SGIsDebugBuild(void) {
 
 // What the mod has set, so a recorded tree says whether it shows Spotify as it came or a screen some
 // switch has already changed: the stock marker Reset all settings leaves, then every key of the mod's
-// with its value. The counters, the update check, the signing warning, the tour and the Musixmatch
-// token belong to the install rather than to a choice, as in About/Backup.m, and are left out.
+// with its value. Keys that belong to the install rather than to a choice (SGPrefsKeyIsInstallState), the
+// counters, tokens and update check among them, are left out, as they are from a settings export.
 // scripts/record-session.py reads this section to call a snapshot clean or not.
 static NSString *describeValue(id value) {
     if ([value isKindOfClass:NSArray.class] || [value isKindOfClass:NSDictionary.class]) {
@@ -95,16 +95,9 @@ static NSString *describeValue(id value) {
 static void appendModState(NSMutableString *out) {
     NSDictionary *stored = [NSUserDefaults.standardUserDefaults persistentDomainForName:NSBundle.mainBundle.bundleIdentifier] ?: @{};
     [out appendFormat:@"== mod\nstock %@\n", [stored[SGKeyStock] boolValue] ? @"yes" : @"no"];
-    NSArray<NSString *> *local = @[@"spotifyglass.adblock.counts", @"spotifyglass.privacy.counts",
-                                   @"spotifyglass.sponsorblock.skipCount", @"spotifyglass.sponsorblock.timeSaved",
-                                   @"spotifyglass.update.", @"spotifyglass.signing.", @"spotifyglass.onboarding.",
-                                   @"spotifyglass.navbar.stock", @"spotifyglass.redesign.navbar.stock",
-                                   @"spotifyglass.musixmatch.token"];
     for (NSString *key in [stored.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
-        if (![key hasPrefix:@"spotifyglass."] || [key isEqualToString:SGKeyStock]) continue;
-        BOOL skip = NO;
-        for (NSString *prefix in local) skip |= [key hasPrefix:prefix];
-        if (!skip) [out appendFormat:@"%@ = %@\n", key, describeValue(stored[key])];
+        if (![key hasPrefix:@"spotifyglass."] || [key isEqualToString:SGKeyStock] || SGPrefsKeyIsInstallState(key)) continue;
+        [out appendFormat:@"%@ = %@\n", key, describeValue(stored[key])];
     }
 }
 
@@ -137,11 +130,15 @@ BOOL SGRunOnMain(NSTimeInterval timeout, dispatch_block_t block) {
         return YES;
     }
     dispatch_semaphore_t done = dispatch_semaphore_create(0);
-    dispatch_async(dispatch_get_main_queue(), ^{
+    // A block that has not begun when the time is up never runs: its caller was told it did not.
+    dispatch_block_t work = dispatch_block_create(0, ^{
         block();
         dispatch_semaphore_signal(done);
     });
-    return dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(timeout * NSEC_PER_SEC))) == 0;
+    dispatch_async(dispatch_get_main_queue(), work);
+    if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(timeout * NSEC_PER_SEC))) == 0) return YES;
+    dispatch_block_cancel(work);
+    return NO;
 }
 
 // The server: GET /tree (or any path that is not a driver command) answers with the current screen's

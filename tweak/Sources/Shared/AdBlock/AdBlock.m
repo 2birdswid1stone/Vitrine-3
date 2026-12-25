@@ -215,6 +215,22 @@ void SGAdBlockSawOne(NSString *label) {
     }
 }
 
+void SGAdBlockAddCounts(NSString *label, NSUInteger seen, NSUInteger stopped) {
+    if (!seen && !stopped) return;
+    @synchronized (kCounts) {
+        NSMutableDictionary<NSString *, NSNumber *> *counts = countsLocked();
+        if (seen) {
+            NSString *key = checkedKey(label);
+            counts[key] = @(counts[key].unsignedIntegerValue + seen);
+        }
+        if (stopped) {
+            counts[label] = @(counts[label].unsignedIntegerValue + stopped);
+        }
+        sg_unsaved = YES;
+        saveLocked(NO);
+    }
+}
+
 NSUInteger SGAdBlockChecked(NSString *label) {
     @synchronized (kCounts) {
         return countsChecks(label) ? countsLocked()[checkedKey(label)].unsignedIntegerValue : NSNotFound;
@@ -222,10 +238,11 @@ NSUInteger SGAdBlockChecked(NSString *label) {
 }
 
 __attribute__((constructor)) static void saveChecksOnLeaving(void) {
-    [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationWillResignActiveNotification object:nil queue:nil
-                                                usingBlock:^(NSNotification *note) {
-        @synchronized (kCounts) { saveLocked(YES); }
-    }];
+    for (NSNotificationName name in @[UIApplicationWillResignActiveNotification, SGWillRestartNotification]) {
+        [NSNotificationCenter.defaultCenter addObserverForName:name object:nil queue:nil usingBlock:^(NSNotification *note) {
+            @synchronized (kCounts) { saveLocked(YES); }
+        }];
+    }
 }
 
 NSArray<NSString *> *SGAdBlockLabels(void) {

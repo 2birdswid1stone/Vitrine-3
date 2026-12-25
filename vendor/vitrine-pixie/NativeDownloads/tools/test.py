@@ -79,6 +79,7 @@ FIXTURES = (
     Fixture("journal_lazy_payload", "diagnostics", ("journal_lazy_payload.m",)),
     Fixture("native_setup_status", "config", ("native_setup_status.m",)),
     Fixture("key_mode_policy", "config", ("key_mode_policy.c",), frameworks=()),
+    Fixture("restriction_setter_shape", "config", ("restriction_setter_shape.c",), frameworks=()),
     Fixture("process_scope", "config", ("process_scope.m",)),
     Fixture("localization", "config", ("Localization.m", "localization.m"), scenarios=(("English", "-AppleLanguages", "(en-GB)"), ("English", "-AppleLanguages", "(ru-RU)"))),
     Fixture("player_trace", "diagnostics", ("PlayerTrace.m", "WireProto.m", "player_trace.m"), diagnostics=True),
@@ -185,7 +186,7 @@ def run_fixture(test: Fixture, build: Path, sanitize: bool):
         helpers = ui[ui.index("static NSString * const SAPOfflineUnknownArtist"):ui.index("@class SAPOfflineLibraryController")]
         (folder / "OfflineLibraryRefreshHelpers.inc").write_text(helpers)
         (folder / "OfflineLibraryRefreshState.inc").write_text("\n".join(method(x) for x in (
-            "- (instancetype)init {\n", "- (void)load {", "- (void)refresh {",
+            "- (instancetype)init {\n", "- (void)load {", "- (NSArray<UIViewController *> *)pages {", "- (void)refresh {",
             "- (void)beginExport:(NSArray<NSDictionary *> *)rows zip:(BOOL)zip save:(BOOL)save {", "- (void)releasePendingPackage {", "- (void)appendExportRows:(NSArray<NSDictionary *> *)rows {")))
         (folder / "OfflineLibraryRefreshController.inc").write_text("\n".join(method(x) for x in (
             "+ (NSArray<NSDictionary *> *)artistRowsForTracks:(NSArray<NSDictionary *> *)tracks {", "- (NSArray<NSDictionary *> *)buildReleaseSections {",

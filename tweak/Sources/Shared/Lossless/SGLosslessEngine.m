@@ -206,7 +206,7 @@ static BOOL load(NSString *path, double rate, NSString **error) {
     }
     free(l); free(r);
     sg_path = path;
-    SGLog(@"lossless: read %@, %llu frames at %.0f Hz in %.2f s", path.lastPathComponent, at, rate, CFAbsoluteTimeGetCurrent() - start);
+    SGLog(@"lossless: read a .%@ file, %llu frames at %.0f Hz in %.2f s", path.pathExtension, at, rate, CFAbsoluteTimeGetCurrent() - start);
     if (at + kChunk < sg_reader.frames) { *error = @"the file ended early"; drop(); return NO; }
     return YES;
 }
@@ -310,7 +310,7 @@ static void fill(NSString *path, double rate, uint64_t from, uint64_t generation
             atomic_store(&sg_ringEnd, end);
             seek = YES;
         }
-        if (end + kChunk > reading + kRing - kChunk) { usleep(20000); continue; }
+        if (end + kChunk > reading + kRing - kChunk) { usleep(100000); continue; }
         UInt32 got = readAt(&reader, end, kChunk, l, r, seek);
         if (!got) break;
         seek = NO;

@@ -23,7 +23,7 @@ static char kButtonGlassKey, kPanelGlassKey;
 @implementation SGRSingButton {
     UIButton *_button;   // holds no glass, so its alpha is free to fade
     CAShapeLayer *_ring;
-    BOOL _ringShown;
+    BOOL _ringShown, _turns;
     NSString *_glyph;
     UIView *_panel;
     UISlider *_slider;
@@ -149,7 +149,7 @@ static char kButtonGlassKey, kPanelGlassKey;
     // A turning ring under Reduce Motion is a quarter of one standing still: repetitive motion is what it asks
     // to be left out.
     _ringShown = progress >= 0;
-    BOOL turns = progress > 1 && !SGRReduceMotion();
+    _turns = progress > 1 && !SGRReduceMotion();
     if (progress > 1) {
         [CATransaction begin];
         [CATransaction setDisableActions:YES];
@@ -158,23 +158,29 @@ static char kButtonGlassKey, kPanelGlassKey;
     } else if (progress >= 0) {
         _ring.strokeEnd = progress;
     }
-    if (turns && ![_ring animationForKey:@"turn"]) {
-        CABasicAnimation *turn = [CABasicAnimation animationWithKeyPath:@"transform.rotation.z"];
-        turn.fromValue = @0;
-        turn.toValue = @(2 * M_PI);
-        turn.duration = 1;
-        turn.repeatCount = HUGE_VALF;
-        turn.removedOnCompletion = NO;
-        [_ring addAnimation:turn forKey:@"turn"];
-    } else if (!turns && progress >= 0) {
-        [_ring removeAnimationForKey:@"turn"];
-    }
     [self showRing];
 }
 
-// The ring fades rather than popping in and out; a turning one keeps turning until it is gone.
+// The ring fades rather than popping in and out; a turning one keeps turning until it is gone. The turn is on only
+// while the ring is up: one started under a tucked button has no fade to end it, and the render server would go on
+// turning a ring nobody sees.
 - (void)showRing {
-    float opacity = _ringShown && !_tucked ? 1 : 0;
+    BOOL shown = _ringShown && !_tucked;
+    if (shown && _turns) {
+        if (![_ring animationForKey:@"turn"]) {
+            CABasicAnimation *turn = [CABasicAnimation animationWithKeyPath:@"transform.rotation.z"];
+            turn.fromValue = @0;
+            turn.toValue = @(2 * M_PI);
+            turn.duration = 1;
+            turn.repeatCount = HUGE_VALF;
+            turn.removedOnCompletion = NO;
+            turn.preferredFrameRateRange = CAFrameRateRangeMake(30, 60, 60);
+            [_ring addAnimation:turn forKey:@"turn"];
+        }
+    } else if (shown || _ring.opacity == 0) {
+        [_ring removeAnimationForKey:@"turn"];
+    }
+    float opacity = shown ? 1 : 0;
     if (_ring.opacity == opacity) return;
     [CATransaction begin];
     [CATransaction setAnimationDuration:SGRCrossfade];
@@ -206,7 +212,11 @@ static char kButtonGlassKey, kPanelGlassKey;
 }
 
 - (void)stepLevel:(int)direction {
-    SGSetSingLevel(roundf((SGSingLevel() + direction * 2 * kLevelStep) / kLevelStep) * kLevelStep);
+    if ([self missing]) {
+        [self tapped];
+        return;
+    }
+    [self setLevel:roundf((SGSingLevel() + direction * 2 * kLevelStep) / kLevelStep) * kLevelStep];
     if (_panel) {
         _slider.value = SGSingLevel();
         [self showLevel];
@@ -218,9 +228,9 @@ static char kButtonGlassKey, kPanelGlassKey;
 static void tell(NSString *message, NSString *action, void (^then)(void)) {
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Karaoke" message:message preferredStyle:UIAlertControllerStyleAlert];
     // Over the player, which is dark whatever the system's appearance.
-    alert.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     if (action) [alert addAction:[UIAlertAction actionWithTitle:action style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { then(); }]];
     [alert addAction:[UIAlertAction actionWithTitle:action ? @"Cancel" : @"OK" style:UIAlertActionStyleCancel handler:nil]];
+    SGPresentDark(alert);
     [SGTopController() presentViewController:alert animated:YES completion:nil];
 }
 
@@ -253,7 +263,20 @@ static void tell(NSString *message, NSString *action, void (^then)(void)) {
 
 - (void)held:(UILongPressGestureRecognizer *)hold {
     if (hold.state != UIGestureRecognizerStateBegan) return;
-    [self showPanel];
+    if ([self missing]) [self tapped];
+    else [self showPanel];
+}
+
+// Karaoke has no model yet, or cannot run at all: a tap says why, and no level would be heard.
+- (BOOL)missing {
+    SGSingState state = SGSingCurrentState();
+    return state == SGSingStateUnavailable || state == SGSingStateNoModel;
+}
+
+// Off, no level is heard either, so one other than As sung turns Karaoke on.
+- (void)setLevel:(float)level {
+    SGSetSingLevel(level);
+    if (level != 1 && SGSingCurrentState() == SGSingStateOff) SGSetSingOn(YES);
 }
 
 - (void)showPanel {
@@ -264,6 +287,7 @@ static void tell(NSString *message, NSString *action, void (^then)(void)) {
         _slider = [UISlider new];
         _slider.minimumValue = 0;
         _slider.maximumValue = 2;
+        _slider.semanticContentAttribute = UISemanticContentAttributeForceLeftToRight;   // or its top would be vocals gone
         _slider.transform = CGAffineTransformMakeRotation(-M_PI_2);
         _slider.accessibilityLabel = @"Vocals";
         [_slider addTarget:self action:@selector(slid) forControlEvents:UIControlEventValueChanged];
@@ -325,7 +349,7 @@ static void tell(NSString *message, NSString *action, void (^then)(void)) {
     if (caught) _slider.value = 1;
     if (caught && !_caught) [_feedback selectionChanged];
     _caught = caught;
-    SGSetSingLevel(roundf(_slider.value / kLevelStep) * kLevelStep);
+    [self setLevel:roundf(_slider.value / kLevelStep) * kLevelStep];
     [self showLevel];
 }
 
