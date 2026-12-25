@@ -65,19 +65,59 @@ jobs:
           command -v lzma
 
       # Inputs reach the shell through the environment, never pasted into the script, so a link cannot run code.
+            # Inputs reach the shell through the environment, never pasted into the script, so a link cannot run code.
       - name: Download IPA
         env:
           IPA_URL: ${{ inputs.ipa_url }}
         run: |
           mkdir -p ipa
-          curl -fSL -A "Mozilla/5.0" "$IPA_URL" -o ipa/spotify.ipa
+          CLEAN_URL="$(printf '%s' "$IPA_URL" | tr -d '\r\n' | sed -E 's/^[[:space:]]+|[[:space:]]+$//g')"
+          test -n "$CLEAN_URL" || { echo "::error::ipa_url input is empty"; exit 1; }
+
+          set +e
+          curl -fSL --retry 2 --retry-delay 2 -b "" \
+            -A "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" \
+            -H "Accept: */*" \
+            -H "Accept-Language: en-US,en;q=0.9" \
+            -D ipa/headers.txt \
+            -w "HTTP_CODE=%{http_code} SIZE=%{size_download} REDIRECTS=%{num_redirects} CONTENT_TYPE=%{content_type}\n" \
+            "$CLEAN_URL" -o ipa/spotify.ipa
+          CURL_EXIT=$?
+          set -e
+
+          if [ -f ipa/headers.txt ]; then
+            echo "--- Response headers ---"
+            python3 -c '
+          import re, sys
+          keep = re.compile(r"^(HTTP/|content-type:|content-length:|content-disposition:|server:|cf-ray:|location:)", re.I)
+          for line in sys.stdin:
+              line = line.rstrip("\r\n")
+              if not keep.match(line):
+                  continue
+              if re.match(r"^location:", line, re.I):
+                  m = re.match(r"^(location:\s*)(https?://[^/?#]+)?", line, re.I)
+                  line = m.group(1) + (m.group(2) + "/[REDACTED]" if m.group(2) else "[REDACTED]")
+              print(line)
+          ' < ipa/headers.txt
+            rm -f ipa/headers.txt
+          fi
+
+          if [ "$CURL_EXIT" -ne 0 ]; then
+            echo "::error::curl failed with exit code $CURL_EXIT"
+            exit "$CURL_EXIT"
+          fi
+
           ls -lh ipa/spotify.ipa
+          test -s ipa/spotify.ipa || { echo "::error::Server returned 0 bytes"; exit 1; }
+
           MIME="$(file --mime-type -b ipa/spotify.ipa)"
           echo "Detected MIME type: $MIME"
           case "$MIME" in
             application/zip|application/x-ios-app) ;;
             *) head -c 200 ipa/spotify.ipa; echo ""; echo "::error::Not an IPA"; exit 1 ;;
           esac
+          unzip -tq ipa/spotify.ipa
+
 
 
       # The runner comes with Rust, without its iOS target.
